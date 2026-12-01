@@ -2,6 +2,92 @@
 
 This layer enables building Zephyr using Yocto Project.
 
+## How This Repo Created and Should be Maintained
+
+### Repository Origin and Branch Strategy
+
+This repository was initialized as a mirror clone of the official Yocto Project `meta-zephyr` repository (`https://git.yoctoproject.org/meta-zephyr`) and is used to track both upstream Yocto releases and ASPEED OpenBMC (`AspeedTech-BMC/openbmc`, hereafter **AspeedOB**) SDK baselines:
+
+- **Upstream Mirror Branches (`master`, `wrynose`, `blacksail`, `whinlatter`, `walnascar`, `scarthgap`, etc.)**: Kept strictly unmodified to mirror official Yocto `meta-zephyr` history. Never commit local or vendor patches directly onto these branches.
+- **AspeedOB Tracking Branches (`master-BaseOfAspeedobTag-<TAG>`)**: Created at the exact upstream `meta-zephyr` commit used by the corresponding AspeedOB release tag, with any AspeedOB-specific `meta-zephyr` patches applied on top:
+  - `master-BaseOfAspeedobTag-v11.04`: Branched from official Yocto `meta-zephyr` commit `41eff2e0b3af2d789c8b34494082b86af2fce599` (`zephyr-kernel-test: split ZEPHYRTESTS by version`, `wrynose` series), which AspeedOB merged in commit `5178f46d7a` for release tag `v11.04`. In `v11.04`, AspeedOB made **zero** modifications to `meta-zephyr` itself (upstream tree `66af67cdcbb6514eba53803a111b399cfd1b13aa` matches `v11.04:meta-zephyr` byte-for-byte; ASPEED's AST2700 Zephyr recipes are maintained under `meta-aspeed-sdk/dynamic-layers/zephyrcore-layer`).
+
+### Syncing Official Upstream Branches
+
+When updating from `https://git.yoctoproject.org/meta-zephyr`, push explicit upstream branch names rather than running a bare `--mirror` push, as `git push --mirror` will delete custom `master-BaseOfAspeedobTag-*` branches on GitHub:
+
+```console
+# If using a local mirror clone, disable mirror push once to protect custom branches:
+git config --unset remote.origin.mirror
+
+# Fetch latest upstream refs and push specific upstream branches/tags:
+git fetch https://git.yoctoproject.org/meta-zephyr "+refs/heads/*:refs/remotes/yocto/*" --tags
+git push origin refs/remotes/yocto/master:refs/heads/master \
+                refs/remotes/yocto/wrynose:refs/heads/wrynose \
+                refs/remotes/yocto/blacksail:refs/heads/blacksail --tags
+```
+
+### Checking Which `meta-zephyr` Version and Changes AspeedOB Uses
+
+When a new AspeedOB release tag (for example `<ASPEED_TAG>=v11.05`) is published in `AspeedTech-BMC/openbmc`:
+
+1. **Locate the upstream `meta-zephyr` commit merged by AspeedOB**:
+
+```console
+# Inspect recent meta-zephyr history in the AspeedOB repository:
+git -C <openbmc-aspeed> --no-pager log --graph --oneline -n 10 <ASPEED_TAG> -- meta-zephyr
+
+# Extract the second parent (^2) of the latest meta-zephyr subtree merge commit <MERGE_COMMIT>:
+UPSTREAM_SHA=$(git -C <openbmc-aspeed> rev-parse <MERGE_COMMIT>^2)
+echo "Upstream meta-zephyr base commit: ${UPSTREAM_SHA}"
+
+# Verify which official Yocto branch(es) contain this commit in meta-zephyr:
+git branch -a --contains "${UPSTREAM_SHA}"
+git --no-pager show -s --format=fuller "${UPSTREAM_SHA}"
+```
+
+2. **Check whether AspeedOB modified `meta-zephyr` on top of `${UPSTREAM_SHA}`**:
+
+```console
+# Compare the Git tree object of AspeedOB's meta-zephyr/ subdir against upstream:
+git -C <openbmc-aspeed> rev-parse <ASPEED_TAG>:meta-zephyr
+git rev-parse "${UPSTREAM_SHA}^{tree}"
+```
+
+- If the two tree SHAs are identical, AspeedOB uses pure upstream `meta-zephyr` at `${UPSTREAM_SHA}` with **zero** modifications.
+- If the tree SHAs differ, inspect the exact AspeedOB commits and file-level diffs under `meta-zephyr/`:
+
+```console
+# List non-merge commits touching meta-zephyr/ after <MERGE_COMMIT>:
+git -C <openbmc-aspeed> --no-pager log --no-merges --oneline <MERGE_COMMIT>..<ASPEED_TAG> -- meta-zephyr
+
+# Inspect the exact net diff against official ${UPSTREAM_SHA}:
+git -C <openbmc-aspeed> --no-pager diff --stat "${UPSTREAM_SHA}" <ASPEED_TAG>:meta-zephyr
+git -C <openbmc-aspeed> --no-pager diff "${UPSTREAM_SHA}" <ASPEED_TAG>:meta-zephyr
+```
+
+### Creating a Tracking Branch for a New AspeedOB Tag
+
+1. Sync official upstream branches first (so `${UPSTREAM_SHA}` is present in this repository), then create the new tracking branch from `${UPSTREAM_SHA}`:
+
+```console
+git checkout -b master-BaseOfAspeedobTag-<ASPEED_TAG> "${UPSTREAM_SHA}"
+```
+
+2. If AspeedOB added commits under `meta-zephyr/`, replay them with relative paths preserved:
+
+```console
+git -C <openbmc-aspeed> format-patch --relative=meta-zephyr \
+  -o /tmp/zephyr-patches <MERGE_COMMIT>..<ASPEED_TAG> -- meta-zephyr
+git am /tmp/zephyr-patches/*.patch
+```
+
+3. Optionally `git cherry-pick` this `README.md` commit so the maintenance guide remains on the active tracking branch, verify zero unexpected diff (`git -C <openbmc-aspeed> --no-pager diff <ASPEED_TAG>:meta-zephyr` against the working tree excluding `README.md`), and push:
+
+```console
+git push -u origin master-BaseOfAspeedobTag-<ASPEED_TAG>
+```
+
 ## Dependencies
 
 This layer depends on:
